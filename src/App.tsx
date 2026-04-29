@@ -1,16 +1,20 @@
 import { useState } from 'react'
 import { useKV } from '@github/spark/hooks'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Button } from '@/components/ui/button'
 import { Toaster, toast } from 'sonner'
+import { GithubLogo } from '@phosphor-icons/react'
 import { TenderUpload } from '@/components/TenderUpload'
 import { CriteriaTable } from '@/components/CriteriaTable'
 import { BidderUpload } from '@/components/BidderUpload'
 import { EvaluationReport } from '@/components/EvaluationReport'
 import { PipelineStatusBar } from '@/components/PipelineStatus'
-import { runEvaluationPipeline } from '@/lib/agents'
+import { runBackendEvaluationPipeline, safeGithubUrl } from '@/lib/backendApi'
 import type { Criterion, BidderSubmission, BidderEvaluation, PipelineStatus } from '@/lib/types'
 
 function App() {
+  const githubUrl = safeGithubUrl(import.meta.env.VITE_GITHUB_REPO_URL)
+  const [tenderId, setTenderId] = useState<string | null>(null)
   const [criteria, setCriteria] = useKV<Criterion[]>('tender-criteria', [])
   const [bidderSubmissions, setBidderSubmissions] = useState<BidderSubmission[]>([])
   const [evaluations, setEvaluations] = useKV<BidderEvaluation[]>('evaluation-results', [])
@@ -23,7 +27,9 @@ function App() {
     message: 'Ready to begin evaluation'
   })
 
-  const handleCriteriaExtracted = (extractedCriteria: Criterion[]) => {
+  const handleCriteriaExtracted = (payload: { tenderId: string; criteria: Criterion[] }) => {
+    setTenderId(payload.tenderId)
+    const extractedCriteria = payload.criteria
     setCriteria(() => extractedCriteria)
     toast.success(`Successfully extracted ${extractedCriteria.length} criteria`)
     setActiveTab('bidders')
@@ -34,6 +40,11 @@ function App() {
   }
 
   const handleRunEvaluation = async () => {
+    if (!tenderId) {
+      toast.error('Please upload a tender and extract criteria first')
+      return
+    }
+
     if (!criteria || criteria.length === 0) {
       toast.error('Please extract criteria first')
       return
@@ -55,23 +66,17 @@ function App() {
     setActiveTab('report')
 
     try {
-      const biddersWithExtracted = bidderSubmissions.map(b => ({
-        bidder_id: b.bidder_id,
-        bidder_name: b.bidder_name,
-        documents: b.extracted_documents || []
-      }))
-
-      const results = await runEvaluationPipeline(
-        'tender-1',
+      const results = await runBackendEvaluationPipeline(
+        tenderId,
         criteria,
-        biddersWithExtracted,
-        (agent, message) => {
+        bidderSubmissions,
+        (status) => {
           setPipelineStatus(prev => ({
-            ...prev,
-            current_agent: agent,
-            agent_name: getAgentName(agent),
-            progress: (agent / 6) * 100,
-            message
+            current_agent: status.current_agent ?? prev.current_agent,
+            agent_name: status.agent_name ?? prev.agent_name,
+            status: status.status ?? prev.status,
+            progress: status.progress ?? prev.progress,
+            message: status.message ?? prev.message
           }))
         }
       )
@@ -79,7 +84,7 @@ function App() {
       setEvaluations(() => results)
 
       setPipelineStatus({
-        current_agent: 6,
+        current_agent: 8,
         agent_name: 'Review Router',
         status: 'completed',
         progress: 100,
@@ -100,19 +105,6 @@ function App() {
     }
   }
 
-  const getAgentName = (agentId: number): string => {
-    const names = [
-      '',
-      'Tender Parser',
-      'OCR Processor',
-      'Criteria Matcher',
-      'Verdict Engine',
-      'Report Generator',
-      'Review Router'
-    ]
-    return names[agentId] || ''
-  }
-
   return (
     <div className="min-h-screen bg-background">
       <Toaster position="top-right" />
@@ -129,6 +121,12 @@ function App() {
               </p>
             </div>
             <div className="text-right">
+              <Button asChild variant="secondary" size="sm" className="mb-3">
+                <a href={githubUrl} target="_blank" rel="noopener noreferrer">
+                  <GithubLogo size={16} className="mr-2" />
+                  View GitHub
+                </a>
+              </Button>
               <div className="text-xs uppercase tracking-wider text-primary-foreground/60 font-medium">
                 Central Reserve Police Force
               </div>
@@ -161,6 +159,7 @@ function App() {
 
           <TabsContent value="bidders">
             <BidderUpload
+              tenderId={tenderId}
               onBiddersReady={handleBiddersReady}
               onRunEvaluation={handleRunEvaluation}
               hasSubmissions={bidderSubmissions.some(b => b.documents.length > 0)}

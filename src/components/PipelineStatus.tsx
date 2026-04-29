@@ -11,9 +11,11 @@ const AGENTS = [
   { id: 1, name: 'Tender Parser', short: 'Parser' },
   { id: 2, name: 'OCR Processor', short: 'OCR' },
   { id: 3, name: 'Criteria Matcher', short: 'Matcher' },
-  { id: 4, name: 'Verdict Engine', short: 'Verdict' },
-  { id: 5, name: 'Report Generator', short: 'Report' },
-  { id: 6, name: 'Review Router', short: 'Review' }
+  { id: 4, name: 'Verdict Scorer', short: 'Verdict' },
+  { id: 5, name: 'Risk Analyzer', short: 'Risk' },
+  { id: 6, name: 'Compliance Reviewer', short: 'Compliance' },
+  { id: 7, name: 'Fraud Signal Detector', short: 'Fraud' },
+  { id: 8, name: 'Review Router', short: 'Review' }
 ]
 
 export function PipelineStatusBar({ status }: PipelineStatusBarProps) {

@@ -9,7 +9,13 @@
         "build": "tsc -b --noCheck && vite build",
         "lint": "eslint .",
         "optimize": "vite optimize",
-        "preview": "vite preview"
+        "preview": "vite preview",
+        "orchestration:check": "docker compose config",
+        "backend:up": "docker compose up -d --build api-gateway tender-service ocr-service evaluation-service report-service audit-service redis",
+        "backend:down": "docker compose down",
+        "backend:logs": "docker compose logs -f api-gateway tender-service ocr-service evaluation-service report-service audit-service",
+        "app:up": "npm run backend:up && vite --host 0.0.0.0 --port 5173",
+        "app:stop": "npm run backend:down"
     },
     "dependencies": {
         "@github/spark": ">=0.43.1 <1",

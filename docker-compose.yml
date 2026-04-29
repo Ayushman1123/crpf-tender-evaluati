@@ -1,0 +1,193 @@
+version: '3.9'
+
+services:
+  # API Gateway
+  api-gateway:
+    build:
+      context: ./backend/services/api-gateway
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=development
+      - LOCAL_DEV=true
+      - PORT=3000
+      - FRONTEND_URL=http://localhost:5173
+      - TENDER_SERVICE_URL=http://tender-service:3001
+      - OCR_SERVICE_URL=http://ocr-service:3002
+      - EVALUATION_SERVICE_URL=http://evaluation-service:3003
+      - REPORT_SERVICE_URL=http://report-service:3004
+      - AUDIT_SERVICE_URL=http://audit-service:3005
+    depends_on:
+      - tender-service
+      - evaluation-service
+      - report-service
+      - audit-service
+    networks:
+      - tender-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Tender Service
+  tender-service:
+    build:
+      context: ./backend/services/tender-service
+      dockerfile: Dockerfile
+    ports:
+      - "3001:3001"
+    environment:
+      - NODE_ENV=development
+      - LOCAL_DEV=true
+      - PORT=3001
+      - AZURE_STORAGE_ACCOUNT=${AZURE_STORAGE_ACCOUNT}
+      - AZURE_STORAGE_KEY=${AZURE_STORAGE_KEY}
+      - COSMOS_ENDPOINT=${COSMOS_ENDPOINT}
+      - COSMOS_DATABASE=tender-platform
+    networks:
+      - tender-network
+
+  # OCR Service
+  ocr-service:
+    build:
+      context: ./backend/services/ocr-service
+      dockerfile: Dockerfile
+    ports:
+      - "3002:3002"
+    environment:
+      - NODE_ENV=development
+      - LOCAL_DEV=true
+      - PORT=3002
+      - FORM_RECOGNIZER_ENDPOINT=${FORM_RECOGNIZER_ENDPOINT}
+      - FORM_RECOGNIZER_KEY=${FORM_RECOGNIZER_KEY}
+      - AZURE_STORAGE_ACCOUNT=${AZURE_STORAGE_ACCOUNT}
+      - COSMOS_ENDPOINT=${COSMOS_ENDPOINT}
+    networks:
+      - tender-network
+
+  # Evaluation Service
+  evaluation-service:
+    build:
+      context: ./backend/services/evaluation-service
+      dockerfile: Dockerfile
+    ports:
+      - "3003:3003"
+    environment:
+      - NODE_ENV=development
+      - LOCAL_DEV=true
+      - PORT=3003
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - COSMOS_ENDPOINT=${COSMOS_ENDPOINT}
+      - COSMOS_DATABASE=tender-platform
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      - redis
+    networks:
+      - tender-network
+
+  # Report Service
+  report-service:
+    build:
+      context: ./backend/services/report-service
+      dockerfile: Dockerfile
+    ports:
+      - "3004:3004"
+    environment:
+      - NODE_ENV=development
+      - LOCAL_DEV=true
+      - PORT=3004
+      - COSMOS_ENDPOINT=${COSMOS_ENDPOINT}
+      - COSMOS_DATABASE=tender-platform
+      - AZURE_STORAGE_ACCOUNT=${AZURE_STORAGE_ACCOUNT}
+    networks:
+      - tender-network
+
+  # Audit Service
+  audit-service:
+    build:
+      context: ./backend/services/audit-service
+      dockerfile: Dockerfile
+    ports:
+      - "3005:3005"
+    environment:
+      - NODE_ENV=development
+      - LOCAL_DEV=true
+      - PORT=3005
+      - COSMOS_ENDPOINT=${COSMOS_ENDPOINT}
+      - COSMOS_DATABASE=tender-platform
+    networks:
+      - tender-network
+
+  # Cosmos DB (Local Emulator)
+  cosmos-db:
+    image: mcr.microsoft.com/cosmosdb/linux/cosmosdb-emulator:latest
+    ports:
+      - "8081:8081"
+    environment:
+      - AZURE_COSMOS_EMULATOR_PARTITION_COUNT=4
+      - AZURE_COSMOS_EMULATOR_ENABLE_DATA_PERSISTENCE=false
+    networks:
+      - tender-network
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fk https://localhost:8081/_explorer/index.html || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Azure Storage Emulator
+  azure-storage-emulator:
+    image: mcr.microsoft.com/azure-storage/azurite:latest
+    ports:
+      - "10000:10000"
+      - "10001:10001"
+      - "10002:10002"
+    volumes:
+      - azurite:/data
+    networks:
+      - tender-network
+
+  # Redis for caching and job queue
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - tender-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # PostgreSQL for optional structured data (alternative to Cosmos)
+  postgres:
+    image: postgres:15-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_USER=tenderuser
+      - POSTGRES_PASSWORD=tendersecure123
+      - POSTGRES_DB=tender_platform
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - tender-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tenderuser"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  tender-network:
+    driver: bridge
+
+volumes:
+  azurite:
+  redis-data:
+  postgres-data:

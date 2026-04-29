@@ -3,11 +3,11 @@ import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { UploadSimple, FilePdf, FileDoc, Spinner } from '@phosphor-icons/react'
-import { tenderParserAgent } from '@/lib/agents'
+import { createTenderAndExtractCriteria } from '@/lib/backendApi'
 import type { Criterion } from '@/lib/types'
 
 interface TenderUploadProps {
-  onCriteriaExtracted: (criteria: Criterion[]) => void
+  onCriteriaExtracted: (payload: { tenderId: string; criteria: Criterion[] }) => void
 }
 
 export function TenderUpload({ onCriteriaExtracted }: TenderUploadProps) {
@@ -60,9 +60,8 @@ export function TenderUpload({ onCriteriaExtracted }: TenderUploadProps) {
     setError(null)
 
     try {
-      const text = await file.text()
-      const criteria = await tenderParserAgent(text)
-      onCriteriaExtracted(criteria)
+      const payload = await createTenderAndExtractCriteria(file)
+      onCriteriaExtracted(payload)
     } catch (err) {
       setError('Failed to extract criteria. Please try again.')
       console.error(err)

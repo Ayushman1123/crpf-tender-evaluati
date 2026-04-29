@@ -1,0 +1,429 @@
+# Kubernetes Manifests for Microservices Deployment
+
+---
+# Namespace
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tender-platform
+
+---
+# ConfigMap for environment variables
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: service-config
+  namespace: tender-platform
+data:
+  NODE_ENV: "production"
+  COSMOS_DATABASE: "tender-platform"
+  REDIS_HOST: "redis-cache"
+  REDIS_PORT: "6379"
+
+---
+# Secret for Azure credentials
+apiVersion: v1
+kind: Secret
+metadata:
+  name: azure-credentials
+  namespace: tender-platform
+type: Opaque
+stringData:
+  AZURE_STORAGE_KEY: "your-storage-key"
+  COSMOS_KEY: "your-cosmos-key"
+  OPENAI_API_KEY: "your-openai-key"
+  FORM_RECOGNIZER_KEY: "your-form-recognizer-key"
+
+---
+# API Gateway Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  namespace: tender-platform
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: api-gateway
+  template:
+    metadata:
+      labels:
+        app: api-gateway
+    spec:
+      containers:
+      - name: api-gateway
+        image: yourregistry.azurecr.io/api-gateway:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 3000
+        env:
+        - name: PORT
+          value: "3000"
+        - name: NODE_ENV
+          valueFrom:
+            configMapKeyRef:
+              name: service-config
+              key: NODE_ENV
+        envFrom:
+        - secretRef:
+            name: azure-credentials
+        livenessProbe:
+          httpGet:
+            path: /api/health
+            port: 3000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /api/ready
+            port: 3000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+
+---
+# API Gateway Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+  namespace: tender-platform
+spec:
+  type: LoadBalancer
+  selector:
+    app: api-gateway
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 3000
+
+---
+# Tender Service Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tender-service
+  namespace: tender-platform
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: tender-service
+  template:
+    metadata:
+      labels:
+        app: tender-service
+    spec:
+      containers:
+      - name: tender-service
+        image: yourregistry.azurecr.io/tender-service:latest
+        ports:
+        - containerPort: 3001
+        env:
+        - name: PORT
+          value: "3001"
+        envFrom:
+        - configMapRef:
+            name: service-config
+        - secretRef:
+            name: azure-credentials
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 3001
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+
+---
+# Tender Service Internal Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: tender-service
+  namespace: tender-platform
+spec:
+  type: ClusterIP
+  selector:
+    app: tender-service
+  ports:
+  - protocol: TCP
+    port: 3001
+    targetPort: 3001
+
+---
+# Evaluation Service Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: evaluation-service
+  namespace: tender-platform
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: evaluation-service
+  template:
+    metadata:
+      labels:
+        app: evaluation-service
+    spec:
+      containers:
+      - name: evaluation-service
+        image: yourregistry.azurecr.io/evaluation-service:latest
+        ports:
+        - containerPort: 3003
+        env:
+        - name: PORT
+          value: "3003"
+        envFrom:
+        - configMapRef:
+            name: service-config
+        - secretRef:
+            name: azure-credentials
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 3003
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "500m"
+          limits:
+            memory: "1Gi"
+            cpu: "1000m"
+
+---
+# Evaluation Service Internal Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: evaluation-service
+  namespace: tender-platform
+spec:
+  type: ClusterIP
+  selector:
+    app: evaluation-service
+  ports:
+  - protocol: TCP
+    port: 3003
+    targetPort: 3003
+
+---
+# Report Service Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: report-service
+  namespace: tender-platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: report-service
+  template:
+    metadata:
+      labels:
+        app: report-service
+    spec:
+      containers:
+      - name: report-service
+        image: yourregistry.azurecr.io/report-service:latest
+        ports:
+        - containerPort: 3004
+        env:
+        - name: PORT
+          value: "3004"
+        envFrom:
+        - configMapRef:
+            name: service-config
+        - secretRef:
+            name: azure-credentials
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+
+---
+# Report Service Internal Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: report-service
+  namespace: tender-platform
+spec:
+  type: ClusterIP
+  selector:
+    app: report-service
+  ports:
+  - protocol: TCP
+    port: 3004
+    targetPort: 3004
+
+---
+# Audit Service Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audit-service
+  namespace: tender-platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: audit-service
+  template:
+    metadata:
+      labels:
+        app: audit-service
+    spec:
+      containers:
+      - name: audit-service
+        image: yourregistry.azurecr.io/audit-service:latest
+        ports:
+        - containerPort: 3005
+        env:
+        - name: PORT
+          value: "3005"
+        envFrom:
+        - configMapRef:
+            name: service-config
+        - secretRef:
+            name: azure-credentials
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+
+---
+# Audit Service Internal Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: audit-service
+  namespace: tender-platform
+spec:
+  type: ClusterIP
+  selector:
+    app: audit-service
+  ports:
+  - protocol: TCP
+    port: 3005
+    targetPort: 3005
+
+---
+# Redis Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-cache
+  namespace: tender-platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis-cache
+  template:
+    metadata:
+      labels:
+        app: redis-cache
+    spec:
+      containers:
+      - name: redis
+        image: redis:7-alpine
+        ports:
+        - containerPort: 6379
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+
+---
+# Redis Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-cache
+  namespace: tender-platform
+spec:
+  type: ClusterIP
+  selector:
+    app: redis-cache
+  ports:
+  - protocol: TCP
+    port: 6379
+    targetPort: 6379
+
+---
+# Horizontal Pod Autoscaler for API Gateway
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api-gateway-hpa
+  namespace: tender-platform
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: api-gateway
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+
+---
+# Horizontal Pod Autoscaler for Evaluation Service
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: evaluation-service-hpa
+  namespace: tender-platform
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: evaluation-service
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70

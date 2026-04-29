@@ -1,23 +1,53 @@
-# ✨ Welcome to Your Spark Template!
-You've just launched your brand-new Spark Template Codespace — everything’s fired up and ready for you to explore, build, and create with Spark!
+# Tender Evaluation Platform
 
-This template is your blank canvas. It comes with a minimal setup to help you get started quickly with Spark development.
+Microservices-based backend and frontend for AI-assisted tender evaluation with Azure-ready container deployment.
 
-🚀 What's Inside?
-- A clean, minimal Spark environment
-- Pre-configured for local development
-- Ready to scale with your ideas
-  
-🧠 What Can You Do?
+## Backend services
 
-Right now, this is just a starting point — the perfect place to begin building and testing your Spark applications.
+- `api-gateway` (port `3000`): entrypoint, auth middleware, request routing.
+- `tender-service` (port `3001`): tender and bidder document management.
+- `ocr-service` (port `3002`): OCR processing.
+- `evaluation-service` (port `3003`): multi-agent evaluation orchestration.
+- `report-service` (port `3004`): evaluation report generation and PDF export.
+- `audit-service` (port `3005`): immutable audit event logging.
 
-🧹 Just Exploring?
-No problem! If you were just checking things out and don’t need to keep this code:
+## Multi-agent evaluation flow
 
-- Simply delete your Spark.
-- Everything will be cleaned up — no traces left behind.
+The evaluation service now runs a dedicated set of agents to solve different decision tasks:
 
-📄 License For Spark Template Resources 
+1. Criteria matcher (evidence extraction)
+2. Verdict scorer (criterion-level decision)
+3. Risk analyzer (coverage and OCR quality risk)
+4. Compliance reviewer (mandatory gap detection)
+5. Fraud signal detector (duplicate/suspicious text patterns)
+6. Review router (forces human review when confidence/risk requires it)
 
-The Spark Template files and resources from GitHub are licensed under the terms of the MIT license, Copyright GitHub, Inc.
+## Local run
+
+1. Copy `backend/.env.example` into your environment.
+2. Start services with Docker:
+
+```bash
+docker compose up --build
+```
+
+3. Check health endpoints:
+
+- `http://localhost:3000/api/health`
+- `http://localhost:3001/health`
+- `http://localhost:3002/health`
+- `http://localhost:3003/health`
+- `http://localhost:3004/health`
+- `http://localhost:3005/health`
+
+## Azure release pipeline
+
+Release flow is defined in `azure-pipelines.yml` and uses staged ACR + AKS deployment:
+
+1. Build and test services.
+2. Build and push service images to ACR.
+3. Generate release manifests from `infrastructure/kubernetes/release-template.yaml`.
+4. Deploy `develop` to development AKS.
+5. Deploy `v*` tags to production AKS.
+
+See `RELEASE.md` for complete release instructions.

@@ -4,17 +4,22 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { UploadSimple, FilePdf, FileDoc, Image, X, Plus, Spinner } from '@phosphor-icons/react'
-import { ocrAgent } from '@/lib/agents'
+import { syncBidderDocuments } from '@/lib/backendApi'
 import type { BidderSubmission, ExtractedDocument } from '@/lib/types'
 
 interface BidderUploadProps {
+  tenderId: string | null
   onBiddersReady: (bidders: BidderSubmission[]) => void
   onRunEvaluation: () => void
   hasSubmissions: boolean
 }
 
-export function BidderUpload({ onBiddersReady, onRunEvaluation, hasSubmissions }: BidderUploadProps) {
-  const [bidders, setBidders] = useState<BidderSubmission[]>([])
+type UploadBidder = BidderSubmission & {
+  backend_bidder_id?: string
+}
+
+export function BidderUpload({ tenderId, onBiddersReady, onRunEvaluation, hasSubmissions }: BidderUploadProps) {
+  const [bidders, setBidders] = useState<UploadBidder[]>([])
   const [currentBidderName, setCurrentBidderName] = useState('')
   const [uploadingFiles, setUploadingFiles] = useState<Record<string, boolean>>({})
   const [error, setError] = useState<string | null>(null)
@@ -32,7 +37,9 @@ export function BidderUpload({ onBiddersReady, onRunEvaluation, hasSubmissions }
       extracted_documents: []
     }
 
-    setBidders([...bidders, newBidder])
+    const nextBidders = [...bidders, newBidder]
+    setBidders(nextBidders)
+    onBiddersReady(nextBidders)
     setCurrentBidderName('')
     setError(null)
   }
@@ -45,27 +52,37 @@ export function BidderUpload({ onBiddersReady, onRunEvaluation, hasSubmissions }
     const bidder = bidders.find(b => b.bidder_id === bidderId)
     if (!bidder) return
 
+    if (!tenderId) {
+      setError('Please upload and process the tender document before adding bidder files')
+      return
+    }
+
     setUploadingFiles(prev => ({ ...prev, [bidderId]: true }))
 
     try {
-      const extractedDocs: ExtractedDocument[] = []
-      
-      for (const file of filesArray) {
-        const extracted = await ocrAgent(file)
-        extractedDocs.push(extracted)
-      }
+      const synced = await syncBidderDocuments(
+        tenderId,
+        bidder.bidder_name,
+        filesArray,
+        bidder.backend_bidder_id
+      )
 
-      setBidders(prev => prev.map(b => 
-        b.bidder_id === bidderId 
-          ? { 
-              ...b, 
+      const extractedDocs: ExtractedDocument[] = synced.extractedDocuments
+
+      const updatedBidders = bidders.map(b =>
+        b.bidder_id === bidderId
+          ? {
+              ...b,
+              bidder_id: synced.bidderId,
+              backend_bidder_id: synced.bidderId,
               documents: [...b.documents, ...filesArray],
               extracted_documents: [...(b.extracted_documents || []), ...extractedDocs]
             }
           : b
-      ))
+      )
 
-      onBiddersReady(bidders)
+      setBidders(updatedBidders)
+      onBiddersReady(updatedBidders)
     } catch (err) {
       setError('Failed to process documents. Please try again.')
       console.error(err)
@@ -75,11 +92,13 @@ export function BidderUpload({ onBiddersReady, onRunEvaluation, hasSubmissions }
   }
 
   const handleRemoveBidder = (bidderId: string) => {
-    setBidders(bidders.filter(b => b.bidder_id !== bidderId))
+    const updatedBidders = bidders.filter(b => b.bidder_id !== bidderId)
+    setBidders(updatedBidders)
+    onBiddersReady(updatedBidders)
   }
 
   const handleRemoveDocument = (bidderId: string, docIndex: number) => {
-    setBidders(prev => prev.map(b =>
+    const updatedBidders = bidders.map(b =>
       b.bidder_id === bidderId
         ? {
             ...b,
@@ -87,7 +106,10 @@ export function BidderUpload({ onBiddersReady, onRunEvaluation, hasSubmissions }
             extracted_documents: (b.extracted_documents || []).filter((_, i) => i !== docIndex)
           }
         : b
-    ))
+    )
+
+    setBidders(updatedBidders)
+    onBiddersReady(updatedBidders)
   }
 
   const getFileIcon = (file: File) => {

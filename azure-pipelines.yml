@@ -1,0 +1,200 @@
+trigger:
+  branches:
+    include:
+      - main
+      - develop
+      - feature/*
+  tags:
+    include:
+      - v*
+  paths:
+    include:
+      - backend/**
+      - infrastructure/**
+      - azure-pipelines.yml
+
+variables:
+  dockerRegistryServiceConnection: azure-container-registry
+  aksDevServiceConnection: aks-dev-connection
+  aksProdServiceConnection: aks-prod-connection
+  acrLoginServer: $(AZURE_CONTAINER_REGISTRY_URL)
+  releaseTag: $(Build.BuildId)
+
+stages:
+- stage: Build
+  displayName: Build Services
+  jobs:
+  - job: BuildAndTestServices
+    displayName: Build and Test Microservices
+    pool:
+      vmImage: ubuntu-latest
+    strategy:
+      matrix:
+        api-gateway:
+          servicePath: backend/services/api-gateway
+        tender-service:
+          servicePath: backend/services/tender-service
+        ocr-service:
+          servicePath: backend/services/ocr-service
+        evaluation-service:
+          servicePath: backend/services/evaluation-service
+        report-service:
+          servicePath: backend/services/report-service
+        audit-service:
+          servicePath: backend/services/audit-service
+    steps:
+    - checkout: self
+      clean: true
+    - task: NodeTool@0
+      inputs:
+        versionSpec: 20.x
+    - script: npm ci
+      displayName: Install dependencies
+      workingDirectory: $(servicePath)
+    - script: npm run build
+      displayName: Build
+      workingDirectory: $(servicePath)
+    - script: npm test --if-present
+      displayName: Test (if present)
+      workingDirectory: $(servicePath)
+
+- stage: BuildImages
+  displayName: Build and Push Images
+  dependsOn: Build
+  condition: succeeded()
+  jobs:
+  - job: BuildAndPush
+    displayName: Build and push images to ACR
+    pool:
+      vmImage: ubuntu-latest
+    strategy:
+      matrix:
+        api-gateway:
+          dockerfile: backend/services/api-gateway/Dockerfile
+          repository: api-gateway
+        tender-service:
+          dockerfile: backend/services/tender-service/Dockerfile
+          repository: tender-service
+        ocr-service:
+          dockerfile: backend/services/ocr-service/Dockerfile
+          repository: ocr-service
+        evaluation-service:
+          dockerfile: backend/services/evaluation-service/Dockerfile
+          repository: evaluation-service
+        report-service:
+          dockerfile: backend/services/report-service/Dockerfile
+          repository: report-service
+        audit-service:
+          dockerfile: backend/services/audit-service/Dockerfile
+          repository: audit-service
+    steps:
+    - checkout: self
+    - task: Docker@2
+      displayName: Build and push $(repository)
+      inputs:
+        command: buildAndPush
+        containerRegistry: $(dockerRegistryServiceConnection)
+        repository: $(repository)
+        dockerfile: $(dockerfile)
+        buildContext: .
+        tags: |
+          $(releaseTag)
+          latest
+
+- stage: Release
+  displayName: Prepare Release Manifests
+  dependsOn: BuildImages
+  condition: succeeded()
+  jobs:
+  - job: PackageRelease
+    displayName: Stamp manifests with release image tag
+    pool:
+      vmImage: ubuntu-latest
+    steps:
+    - checkout: self
+    - script: |
+        set -e
+        mkdir -p $(Build.ArtifactStagingDirectory)/k8s
+        cp infrastructure/kubernetes/release-template.yaml $(Build.ArtifactStagingDirectory)/k8s/release.yaml
+        sed -i "s|__ACR_LOGIN_SERVER__|$(acrLoginServer)|g" $(Build.ArtifactStagingDirectory)/k8s/release.yaml
+        sed -i "s|__IMAGE_TAG__|$(releaseTag)|g" $(Build.ArtifactStagingDirectory)/k8s/release.yaml
+      displayName: Generate release manifest
+    - task: PublishBuildArtifacts@1
+      displayName: Publish release artifacts
+      inputs:
+        pathToPublish: $(Build.ArtifactStagingDirectory)/k8s
+        artifactName: release-manifests
+
+- stage: DeployDev
+  displayName: Deploy Development
+  dependsOn: Release
+  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/develop'))
+  jobs:
+  - deployment: DeployDevAks
+    displayName: Deploy to AKS Dev
+    environment: development
+    pool:
+      vmImage: ubuntu-latest
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: DownloadBuildArtifacts@1
+            inputs:
+              artifactName: release-manifests
+              downloadPath: $(Pipeline.Workspace)
+          - task: KubernetesManifest@0
+            displayName: Create image pull secret
+            inputs:
+              action: createSecret
+              kubernetesServiceConnection: $(aksDevServiceConnection)
+              namespace: tender-platform
+              secretName: acr-auth
+              dockerRegistryEndpoint: $(dockerRegistryServiceConnection)
+          - task: KubernetesManifest@0
+            displayName: Deploy services
+            inputs:
+              action: deploy
+              kubernetesServiceConnection: $(aksDevServiceConnection)
+              namespace: tender-platform
+              manifests: |
+                $(Pipeline.Workspace)/release-manifests/release.yaml
+              imagePullSecrets: |
+                acr-auth
+
+- stage: DeployProd
+  displayName: Deploy Production
+  dependsOn: Release
+  condition: and(succeeded(), startsWith(variables['Build.SourceBranch'], 'refs/tags/v'))
+  jobs:
+  - deployment: DeployProdAks
+    displayName: Deploy to AKS Prod
+    environment: production
+    pool:
+      vmImage: ubuntu-latest
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: DownloadBuildArtifacts@1
+            inputs:
+              artifactName: release-manifests
+              downloadPath: $(Pipeline.Workspace)
+          - task: KubernetesManifest@0
+            displayName: Create image pull secret
+            inputs:
+              action: createSecret
+              kubernetesServiceConnection: $(aksProdServiceConnection)
+              namespace: tender-platform
+              secretName: acr-auth
+              dockerRegistryEndpoint: $(dockerRegistryServiceConnection)
+          - task: KubernetesManifest@0
+            displayName: Deploy services
+            inputs:
+              action: deploy
+              kubernetesServiceConnection: $(aksProdServiceConnection)
+              namespace: tender-platform
+              manifests: |
+                $(Pipeline.Workspace)/release-manifests/release.yaml
+              imagePullSecrets: |
+                acr-auth

@@ -1,0 +1,41 @@
+{
+  "name": "tender-evaluation-backend",
+  "version": "1.0.0",
+  "description": "CRPF Tender Evaluation Platform - Microservices Backend with Azure Integration",
+  "type": "module",
+  "main": "api-gateway/dist/index.js",
+  "scripts": {
+    "install-services": "npm install && cd services/api-gateway && npm install && cd ../tender-service && npm install && cd ../ocr-service && npm install && cd ../evaluation-service && npm install && cd ../report-service && npm install && cd ../audit-service && npm install",
+    "dev": "concurrently \"cd services/api-gateway && npm run dev\" \"cd services/tender-service && npm run dev\" \"cd services/evaluation-service && npm run dev\"",
+    "build": "npm run build:gateway && npm run build:tender && npm run build:ocr && npm run build:evaluation && npm run build:report && npm run build:audit",
+    "build:gateway": "cd services/api-gateway && npm run build",
+    "build:tender": "cd services/tender-service && npm run build",
+    "build:ocr": "cd services/ocr-service && npm run build",
+    "build:evaluation": "cd services/evaluation-service && npm run build",
+    "build:report": "cd services/report-service && npm run build",
+    "build:audit": "cd services/audit-service && npm run build",
+    "test": "npm run test:gateway && npm run test:tender && npm run test:evaluation",
+    "docker:build": "docker-compose build",
+    "docker:up": "docker-compose up -d",
+    "docker:down": "docker-compose down",
+    "azure:deploy": "npx ts-node scripts/azure-deploy.ts"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "dotenv": "^16.3.1",
+    "cors": "^2.8.5",
+    "helmet": "^7.1.0",
+    "axios": "^1.6.2",
+    "@azure/identity": "^3.4.1",
+    "@azure/storage-blob": "^3.20.0",
+    "@azure/cosmos": "^4.0.0",
+    "@azure/app-configuration": "^1.5.0",
+    "typescript": "^5.3.3",
+    "ts-node": "^10.9.2"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "@types/node": "^20.10.6",
+    "@types/express": "^4.17.21"
+  }
+}
